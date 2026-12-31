@@ -237,9 +237,8 @@ function start(mode) {
   updateScore();
 
   renderer.domElement.requestPointerLock();
-  window.start = start;
 }
-
+window.start = start;
 document.addEventListener('mousemove',e => {
   if (document.pointerLockElement !== renderer.domElement) return;
   yaw -= e.movementX * .002;
