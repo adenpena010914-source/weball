@@ -1,0 +1,390 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WEBALL Basketball</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #101522;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+#menu {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background: linear-gradient(135deg,#101522,#173c62);
+}
+h1 { font-size: 65px; color: #ff9d32; margin: 0 0 8px; }
+button {
+  padding: 15px 35px;
+  margin: 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #ff982b;
+  color: #111;
+  font-size: 18px;
+  font-weight: bold;
+  cursor: pointer;
+}
+button:hover { background: #ffc06e; }
+#hud {
+  position: fixed;
+  top: 15px;
+  left: 15px;
+  z-index: 2;
+  font-size: 18px;
+  text-shadow: 1px 2px 4px black;
+  pointer-events: none;
+}
+#crosshair {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  transform: translate(-50%,-50%);
+  font-size: 23px;
+  pointer-events: none;
+}
+#help {
+  position: fixed;
+  bottom: 15px;
+  left: 15px;
+  z-index: 2;
+  color: white;
+  text-shadow: 1px 1px 4px black;
+}
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>WEBALL</h1>
+  <p>YOUR COURT. YOUR GAME.</p>
+  <button onclick="start('practice')">SOLO PRACTICE</button>
+  <button onclick="start('bot')">1V1 VS BOT</button>
+</div>
+
+<div id="hud">
+  <div id="mode">WEBALL</div>
+  <div id="score">YOU 0 - BOT 0</div>
+</div>
+<div id="crosshair">+</div>
+<div id="help">WASD: Move | Mouse: Look | SPACE: Shoot | ESC: Pause</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x182b40);
+scene.fog = new THREE.Fog(0x182b40, 15, 45);
+
+const camera = new THREE.PerspectiveCamera(
+  75, innerWidth / innerHeight, 0.1, 100
+);
+camera.position.set(0, 1.7, 7);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x555566,2));
+
+const light = new THREE.DirectionalLight(0xffffff,2);
+light.position.set(-5,12,5);
+light.castShadow = true;
+scene.add(light);
+
+function material(color) {
+  return new THREE.MeshStandardMaterial({color, roughness:0.8});
+}
+
+function box(w,h,d,x,y,z,color) {
+  const obj = new THREE.Mesh(
+    new THREE.BoxGeometry(w,h,d),material(color)
+  );
+  obj.position.set(x,y,z);
+  obj.castShadow = true;
+  obj.receiveShadow = true;
+  scene.add(obj);
+  return obj;
+}
+
+// Basketball court
+box(18,.3,30,0,-.3,0,0xb77942);
+box(18,.1,30,0,-.5,0,0x242b35);
+
+// Court markings
+function line(x1,z1,x2,z2,color=0xffffff) {
+  const points = [
+    new THREE.Vector3(x1,.02,z1),
+    new THREE.Vector3(x2,.02,z2)
+  ];
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  scene.add(new THREE.Line(
+    geometry,new THREE.LineBasicMaterial({color})
+  ));
+}
+
+line(-8,-14,8,-14);
+line(-8,14,8,14);
+line(-8,-14,-8,14);
+line(8,-14,8,14);
+line(-8,0,8,0);
+
+const center = new THREE.Mesh(
+  new THREE.RingGeometry(2.9,3,64),
+  new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide})
+);
+center.rotation.x = -Math.PI/2;
+center.position.y = .03;
+scene.add(center);
+
+// Basketball hoop
+box(3,2,.15,0,4,-9,0xffffff);
+box(1.2,.8,.1,0,3.7,-8.85,0x88ccee);
+
+const rim = new THREE.Mesh(
+  new THREE.TorusGeometry(.46,.045,12,48),
+  new THREE.MeshStandardMaterial({color:0xff5522})
+);
+rim.rotation.x = Math.PI/2;
+rim.position.set(0,3.05,-8.25);
+scene.add(rim);
+
+// Hoop pole
+box(.18,3,.18,0,1.5,-9.2,0x888888);
+
+// Ball
+const ballGeometry = new THREE.SphereGeometry(.13,24,24);
+const ballMaterial = new THREE.MeshStandardMaterial({
+  color:0xd96a18,roughness:.8
+});
+let ball = new THREE.Mesh(ballGeometry,ballMaterial);
+scene.add(ball);
+
+let ballVelocity = new THREE.Vector3();
+let ballActive = false;
+let ballScored = false;
+let playerScore = 0;
+let botScore = 0;
+let gameMode = 'practice';
+let playing = false;
+
+const keys = {};
+let yaw = 0;
+let pitch = 0;
+
+const playerStart = new THREE.Vector3(0,1.7,7);
+
+function resetBall() {
+  ballActive = false;
+  ballScored = false;
+  ball.position.copy(camera.position);
+  ball.position.add(
+    camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(.7)
+  );
+}
+
+function updateScore() {
+  document.getElementById('score').textContent =
+    `YOU ${playerScore} - BOT ${botScore}`;
+}
+
+function shoot() {
+  if (!playing || ballActive) return;
+
+  resetBall();
+  ballActive = true;
+
+  const direction = camera.getWorldDirection(
+    new THREE.Vector3()
+  );
+
+  ballVelocity.copy(direction.multiplyScalar(13));
+  ballVelocity.y += 1.5;
+}
+
+function start(mode) {
+  gameMode = mode;
+  playerScore = 0;
+  botScore = 0;
+  playing = true;
+
+  camera.position.copy(playerStart);
+  yaw = 0;
+  pitch = 0;
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(0,0,0);
+
+  document.getElementById('menu').style.display = 'none';
+  document.getElementById('mode').textContent =
+    mode === 'practice' ? 'SOLO PRACTICE' : '1V1 VS BOT';
+
+  resetBall();
+  updateScore();
+
+  renderer.domElement.requestPointerLock();
+}
+
+document.addEventListener('mousemove',e => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  yaw -= e.movementX * .002;
+  pitch -= e.movementY * .002;
+  pitch = THREE.MathUtils.clamp(pitch,-1.2,1.2);
+  camera.rotation.set(pitch,yaw,0,'YXZ');
+});
+
+document.addEventListener('keydown',e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    shoot();
+  }
+});
+
+document.addEventListener('keyup',e => {
+  keys[e.code] = false;
+});
+
+document.addEventListener('click',() => {
+  if (playing && document.pointerLockElement === renderer.domElement) {
+    shoot();
+  }
+});
+
+document.addEventListener('pointerlockchange',() => {
+  if (!document.pointerLockElement && playing) {
+    playing = false;
+    document.getElementById('menu').style.display = 'flex';
+  }
+});
+
+// Simple opponent
+const bot = new THREE.Group();
+const botBody = new THREE.Mesh(
+  new THREE.CapsuleGeometry(.4,.9,4,8),
+  material(0x2266ee)
+);
+botBody.position.y = .85;
+bot.add(botBody);
+
+const botHead = new THREE.Mesh(
+  new THREE.SphereGeometry(.3,16,16),
+  material(0xd9a078)
+);
+botHead.position.y = 1.65;
+bot.add(botHead);
+bot.position.set(0,0,-3);
+scene.add(bot);
+
+let botDirection = 1;
+
+function updateBot(dt) {
+  if (gameMode !== 'bot' || !playing) return;
+
+  bot.position.x += botDirection * dt * 1.5;
+
+  if (Math.abs(bot.position.x) > 3) {
+    botDirection *= -1;
+  }
+}
+
+// Game loop
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(),.04);
+
+  if (playing) {
+    const forward = new THREE.Vector3(
+      -Math.sin(yaw),0,-Math.cos(yaw)
+    );
+    const right = new THREE.Vector3(
+      Math.cos(yaw),0,-Math.sin(yaw)
+    );
+
+    const move = new THREE.Vector3();
+
+    if (keys.KeyW) move.add(forward);
+    if (keys.KeyS) move.sub(forward);
+    if (keys.KeyD) move.add(right);
+    if (keys.KeyA) move.sub(right);
+
+    if (move.length() > 0) {
+      move.normalize().multiplyScalar(dt*5);
+      camera.position.add(move);
+    }
+
+    camera.position.x = THREE.MathUtils.clamp(camera.position.x,-8,8);
+    camera.position.z = THREE.MathUtils.clamp(camera.position.z,-13,13);
+    camera.position.y = 1.7;
+
+    updateBot(dt);
+
+    if (ballActive) {
+      const oldZ = ball.position.z;
+
+      ball.position.addScaledVector(ballVelocity,dt);
+      ballVelocity.y -= 9.8*dt;
+
+      ball.rotation.x += dt*5;
+      ball.rotation.z += dt*4;
+
+      // Detect a basket as the ball crosses the rim.
+      if (!ballScored && oldZ > -8.25 &&
+          ball.position.z <= -8.25) {
+        const distance = Math.hypot(
+          ball.position.x,
+          ball.position.y-3.05
+        );
+
+        if (distance < .38 && ballVelocity.y < 2) {
+          ballScored = true;
+          playerScore += camera.position.z > 2 ? 2 : 3;
+          updateScore();
+
+          if (gameMode === 'bot' && playerScore >= 11) {
+            playing = false;
+            document.exitPointerLock();
+            alert('YOU WIN! WEBALL!');
+          }
+        }
+      }
+
+      if (ball.position.y < .15 ||
+          ball.position.z < -20 ||
+          ball.position.z > 20 ||
+          ball.position.x < -15 ||
+          ball.position.x > 15) {
+        resetBall();
+      }
+    }
+  }
+
+  renderer.render(scene,camera);
+}
+
+animate();
+
+addEventListener('resize',() => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
