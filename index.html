@@ -237,6 +237,7 @@ function start(mode) {
   updateScore();
 
   renderer.domElement.requestPointerLock();
+  window.start = start;
 }
 
 document.addEventListener('mousemove',e => {
