@@ -178,6 +178,7 @@ scene.add(ball);
 let ballVelocity = new THREE.Vector3();
 let ballActive = false;
 let ballScored = false;
+  let dribbleTime = 0;
 let playerScore = 0;
 let botScore = 0;
 let gameMode = 'practice';
@@ -291,7 +292,25 @@ bot.position.set(0,0,-3);
 scene.add(bot);
 
 let botDirection = 1;
+// Basketball dribbling
+if (!ballActive) {
+  const side = new THREE.Vector3(
+    Math.cos(yaw), 0, -Math.sin(yaw)
+  );
 
+  const moving = move.length() > 0;
+
+  if (moving) {
+    dribbleTime += dt * 10;
+    ball.position.copy(camera.position);
+    ball.position.addScaledVector(side, 0.4);
+    ball.position.y = 0.18 + Math.abs(Math.sin(dribbleTime)) * 0.65;
+  } else {
+    ball.position.copy(camera.position);
+    ball.position.addScaledVector(side, 0.4);
+    ball.position.y = 1.05;
+  }
+}
 function updateBot(dt) {
   if (gameMode !== 'bot' || !playing) return;
 
